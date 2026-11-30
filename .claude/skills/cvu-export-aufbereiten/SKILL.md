@@ -1,6 +1,6 @@
 ---
 name: cvu-export-aufbereiten
-description: Exportiert den Teams-Kanal „Customer voice - uncensored / Allgemein“ für einen Zeitraum (Monat, freier Datumsbereich, „letzte Woche“, „letzte zwei Wochen“, „letzter Monat“ – immer vollständig abgeschlossene Wochen bzw. Monate), erstellt daraus die Report-Datei reports/, entfernt Postings ohne Text, setzt die Teams-Links und extrahiert pro Posting eine mögliche Produktreaktion mit Ein-Satz-Zusammenfassung für Sales. Nutzen bei „CVU-Export für …“, „Export aufbereiten“, „Produktreaktionen extrahieren“.
+description: Exportiert den Teams-Kanal „Customer voice - uncensored / Allgemein“ für einen Zeitraum (Monat, freier Datumsbereich, „letzte Woche“, „letzte zwei Wochen“, „letzter Monat“ – immer vollständig abgeschlossene Wochen bzw. Monate), erstellt daraus die Report-Datei reports/, entfernt Postings ohne Text, setzt die Teams-Links und extrahiert pro Posting eine mögliche Produktreaktion mit Ein-Satz-Zusammenfassung für Sales und erzeugt immer eine Word-Datei (.docx) mit Tabelle und vorformuliertem Teams-Posting. Nutzen bei „CVU-Export für …“, „Export aufbereiten“, „Produktreaktionen extrahieren“.
 disable-model-invocation: true
 ---
 
@@ -31,6 +31,7 @@ IDs (Team, Kanal, Tenant) stehen auch als Konstanten in den Scripts unter `src/`
 ## Sprache
 
 - Die **Ausgabe für Sales ist Englisch**: Tabellenkopf und -inhalte, `reason` und `sales_summary` im Report. Die Titel kommen als `subject` aus dem Export und sind ohnehin Englisch.
+- Das Word-Dokument aus Schritt 5 (Tabelle und Posting) ist ebenfalls Englisch.
 - Die Meldungen an den Nutzer im Chat (Zeitraum, Zählwerte, unsichere Fälle, Hinweise) bleiben Deutsch.
 
 ## Ablauf
@@ -137,16 +138,36 @@ Die Ausgabe an den Nutzer ist eine Markdown-Tabelle, die er in eine Teams-Nachri
 |---|---|---|---|
 | `subject` aus der Rohdatei | 1 | `sales_summary`, sonst leer | [Link to message](teams_link) |
 
-- **Title:** Das `subject` des Postings aus der Rohdatei, wörtlich übernommen (nicht übersetzen, nicht kürzen, nicht umformulieren). Zuordnung über die Message-ID: Sie steht in `teams_link` nach `/l/message/<Kanal>/` und ist die Erstellzeit des Postings in Millisekunden UTC. In der Rohdatei entspricht dem das Feld `created-at` (ISO, UTC, z. B. `2026-11-10T15:06:51.877Z`). Fehlt `subject` oder findet sich keine eindeutige Zuordnung, den Titel nicht erfinden, sondern dem Nutzer melden.
+- **Title:** Das `subject` des Postings aus der Rohdatei, wörtlich übernommen (nicht übersetzen, nicht kürzen, nicht umformulieren; nur Leerzeichen am Rand entfallen). Zuordnung über die Message-ID: Sie steht in `teams_link` nach `/l/message/<Kanal>/` und ist die Erstellzeit des Postings in Millisekunden UTC. In der Rohdatei entspricht dem das Feld `created-at` (ISO, UTC, z. B. `2026-11-10T15:06:51.877Z`). Fehlt `subject` oder findet sich keine eindeutige Zuordnung, den Titel nicht erfinden, sondern dem Nutzer melden.
 - **Votes:** Wert aus `votes`.
 - **Product response:** `sales_summary`, wenn `product-response` ein Objekt ist. Bei `false` bleibt die Zelle leer.
 - **Link:** Linktext immer „Link to message“, URL aus `teams_link`.
 
 Unsichere Fälle stehen nicht in der Tabelle, sondern werden getrennt im Abschluss gelistet.
 
+Der Ankündigungspost „What happened with feedback you shared here?“ ist kein Kundenfeedback. Er steht weder in der Tabelle noch in der Zählung. Das Script aus Schritt 5 schließt ihn ebenfalls aus.
+
+### 5. Word-Datei erzeugen
+
+Immer, nach Schritt 3 und 4, damit `product-response` gesetzt ist:
+
+```
+py -B src/cvu_export_docx_erstellen.py reports/cvu-export-<Zeitraum>.json --raw "<Rohdatei>"
+```
+
+Das Script schreibt `reports/cvu-export-<Zeitraum>.docx` (gleicher Name wie die JSON) mit:
+
+- Titel „Customer voice feedback and product responses“ und Kopfzeile mit Kanal und Datum.
+- Der Tabelle aus Schritt 4: alle Postings mit Text, ohne den Ankündigungspost. Spalte 1 (Title) und Spalte 3 (Product response) sind mit manuellen Zeilenumbrüchen auf maximal 25 Zeichen je Zeile gebrochen.
+- Dem vorformulierten Posting mit Anzahl der Zeilen und Zeitraum, z. B. „Over the past two weeks, 17 pieces of customer feedback have been shared.“, plus Hinweis zu den Votes.
+
+Der Zeitraum-Satz kommt aus `from` und `to`: 7 Tage „past week“, 14 Tage „past two weeks“, 21 Tage „past three weeks“, sonst „period from … to …“.
+
+Fehlt für ein Posting der Titel in der Rohdatei, bricht das Script mit Exit-Code 1 ab und schreibt keine Datei. Dann dem Nutzer melden, den Titel nicht erfinden. Ist die Datei in Word geöffnet, meldet das Script das ebenfalls. Ein erneuter Lauf überschreibt die Datei.
+
 ## Abschluss
 
-- Dem Nutzer melden: aufgelöster Zeitraum mit Datumsangabe (z. B. „letzte zwei Wochen = 26.10.–08.11.2026“), Anzahl Loops, Anzahl Hauptpostings und Replies im Zeitraum, wie viele Null-Posts entfernt wurden, wie viele Links gesetzt wurden, wie viele Postings eine Produktreaktion haben. Die Tabelle aus Schritt 4 mit allen Postings mit Text ausgeben.
+- Dem Nutzer melden: aufgelöster Zeitraum mit Datumsangabe (z. B. „letzte zwei Wochen = 26.10.–08.11.2026“), Anzahl Loops, Anzahl Hauptpostings und Replies im Zeitraum, wie viele Null-Posts entfernt wurden, wie viele Links gesetzt wurden, wie viele Postings eine Produktreaktion haben. Die Tabelle aus Schritt 4 mit allen Postings mit Text ausgeben. Außerdem den Pfad der Word-Datei aus Schritt 5 nennen.
 - Unsichere Fälle separat auflisten, mit Begründung, warum sie nicht aufgenommen wurden.
 - Die Rohdatei im OneDrive-Ordner liegen lassen. Sie ist die Quelle für die Links und die Titel (`subject`).
 - Keine Dateien außerhalb von `reports/` verändern.
